@@ -38,9 +38,9 @@ RUN apt-get update && apt-get install -y python3-pip && \
 # Remove pip warning update messages
 ENV PIP_DISABLE_PIP_VERSION_CHECK 1
 
-RUN python3 -m pip install -U \
-    argcomplete pyserial \
-    matplotlib scipy playsound panda-python pytest
+RUN python3 -m pip install -U argcomplete pyserial
+RUN python3 -m pip install -U matplotlib scipy playsound pytest
+    
 
 # *********************************************************
 # 3. Source Builds (MuJoCo, Eigen, Libfranka)
@@ -73,6 +73,17 @@ RUN git clone https://github.com/frankaemika/libfranka.git && \
 
 # Ensure the developer user owns the libraries we just built as root
 RUN chown -R developer:developer $HOME_DIR/Libraries
+
+# *********************************************************
+# Install panda-python AFTER libfranka is available
+# *********************************************************
+ENV CMAKE_PREFIX_PATH=$HOME_DIR/Libraries/libfranka/lib/cmake:$HOME_DIR/Libraries/mujoco/lib/cmake
+ENV LD_LIBRARY_PATH=/usr/local/lib:$HOME_DIR/Libraries/libfranka/lib:$HOME_DIR/Libraries/mujoco/lib
+
+# Install compatible packaging version first, then use --no-build-isolation
+# to prevent pip from creating an isolated build environment with incompatible versions
+RUN python3 -m pip install -U "packaging>=23.0" "pybind11>=2.10" "scikit-build-core>=0.6.0"
+RUN python3 -m pip install -U --no-build-isolation panda-python
 # *********************************************************
 # ROS2 Workspace & Special Repositories
 # *********************************************************
@@ -80,8 +91,31 @@ RUN chown -R developer:developer $HOME_DIR/Libraries
 RUN mkdir -p $HOME_DIR/$WS_NAME/src
 WORKDIR $HOME_DIR/$WS_NAME/src
 
-# Install dqrobotics
-RUN add-apt-repository ppa:dqrobotics-dev/release && apt-get update && apt-get install libdqrobotics
+# Install dqrobotics dependencies and build from source for ARM64
+# The PPA doesn't provide ARM64 packages, so we build from source
+RUN apt-get update && apt-get install -y \
+    libeigen3-dev \
+    libboost-all-dev \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Build qpOASES from source (required dependency for dqrobotics)
+RUN git clone https://github.com/coin-or/qpOASES.git /tmp/qpOASES && \
+    cd /tmp/qpOASES && \
+    mkdir build && cd build && \
+    cmake .. -DCMAKE_INSTALL_PREFIX=/usr/local && \
+    cmake --build . --parallel $(nproc) && \
+    cmake --install . && \
+    rm -rf /tmp/qpOASES
+
+# Clone and build dqrobotics from source
+RUN git clone https://github.com/dqrobotics/cpp.git /tmp/dqrobotics && \
+    cd /tmp/dqrobotics && \
+    mkdir build && cd build && \
+    cmake .. -DCMAKE_INSTALL_PREFIX=/usr/local && \
+    cmake --build . --parallel $(nproc) && \
+    cmake --install . && \
+    rm -rf /tmp/dqrobotics
 
 # Install the package dependencies
 RUN apt-get update -y && apt-get install -y --allow-unauthenticated \

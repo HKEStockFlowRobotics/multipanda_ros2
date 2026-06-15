@@ -52,8 +52,8 @@ WS_SRC="/home/developer/multipanda_ws/src"
 # GPU Configuration
 WITH_GPU_CONFIG=()
 if check_nvidia_gpu && check_gpu_support; then
-    # Adding 'display' capability is key for OpenGL performance (MuJoCo/RViz)
-    WITH_GPU_CONFIG+=(--gpus 'all,"capabilities=compute,utility,graphics,display"')
+    # Use --runtime=nvidia instead of --gpus flag (required for newer Docker versions)
+    WITH_GPU_CONFIG+=(--runtime=nvidia --gpus all)
     echo "GPU support detected."
 else
     echo "No GPU support. Using CPU rendering."
